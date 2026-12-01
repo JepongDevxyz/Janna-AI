@@ -1,13 +1,15 @@
-/* Janna AI — Grok-style shell, v68 fresh rebuild (2026-11-26).
+/* Janna AI — Grok-style shell, v68 fresh rebuild (2026-11-26), v75 fixes (2026-12-01).
    Phone-first at 390px. Desktop >=1024px is a responsive expansion of the
    same layout (sidebar becomes a fixed left column). The desktop layout was
    NOT verified against grok.com desktop, which was never inspected.
    v68 corrections (grok-spec.md §14, review #3): user bubble is
    width:max-content with max-width:65% and overflow-wrap:break-word
-   (never `anywhere` — that shrank "Hi" to one glyph wide); live header is
-   "Thinking" + "Planning next moves" with no timer; no persistent
-   "Thought for" line; running composer keeps "Ask anything..." and a black
-   square Stop; follow-up pills are a right-aligned stack. */
+   (never `anywhere` — that shrank "Hi" to one glyph wide); follow-up pills
+   are a right-aligned stack.
+   v75 corrections (grok-spec.md §15, Dec 1 fresh review): live header is bare
+   "Thinking" (no sub-step, no timer); no persistent "Thought for" line;
+   running composer keeps "Ask anything..." and a grey-circle Stop with a black
+   square glyph; Settings is a home list on phone with drill-in + Back. */
 :root{
   font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
   font-synthesis:none;-webkit-font-smoothing:antialiased;
@@ -57,6 +59,14 @@ svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 .action-btn:hover{opacity:.88}
 .pill-btn{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:13px;color:var(--ink);box-shadow:var(--shadow-sm)}
 .pill-btn:hover{background:var(--hover)}
+/* v75: primary/danger pills — used by Connect, Add, Use, New skill, Your
+   apps, Clear/Export. These classes had NO rules in v68–v74, so every such
+   button rendered as an unstyled browser button (and the two Data Controls
+   buttons touched with no gap). Primary is Grok's dark pill. */
+.primary-pill{background:var(--ink);color:var(--panel);border:0;border-radius:999px;padding:8px 16px;font-size:13px;font-weight:600;white-space:nowrap}
+.primary-pill:hover{opacity:.88}
+.danger-pill{background:transparent;color:var(--danger);border:1px solid var(--danger);border-radius:999px;padding:8px 16px;font-size:13px;font-weight:600;white-space:nowrap}
+.danger-pill:hover{background:var(--danger);color:#fff}
 .link-btn{border:0;background:transparent;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:2px;font-size:inherit}
 .muted{color:var(--muted);font-size:13px}
 
@@ -203,9 +213,10 @@ svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 .send-button{flex-shrink:0;border:0;background:var(--chip);color:var(--muted);display:flex;align-items:center;justify-content:center;border-radius:50%;width:34px;height:34px;margin-bottom:1px}
 .send-button svg{width:19px;height:19px;stroke-width:2}
 .send-button.active{background:var(--accent);color:var(--accent-ink)}
-/* Stop (Grok, review #3): a BLACK SQUARE button that replaces Send while a
-   run is in flight. The mic and voice buttons stay visible while running. */
-.send-button.stop-button{background:var(--ink);color:var(--panel);border-radius:10px}
+/* Stop (Grok, Dec 1 fresh review): a light-grey CIRCLE with a black square
+   glyph that replaces Send while a run is in flight. The mic and voice
+   buttons stay visible while running. */
+.send-button.stop-button{background:var(--chip);color:var(--ink);border-radius:50%}
 .send-button.stop-button svg{width:14px;height:14px;fill:currentColor;stroke:none}
 .composer.is-empty .send-button{display:none}
 .composer:not(.is-empty) .voice-mode-btn{display:none}
@@ -346,6 +357,29 @@ svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 .thinking-head{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:var(--muted);font-size:14px;padding:4px 0;text-align:left;border-radius:8px}
 .thinking-head .think-spinner{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--muted);border-radius:50%;animation:spin 1s linear infinite;flex-shrink:0}
 .thinking-head .think-title{flex:1;text-align:left;font-size:18px;font-weight:500;color:var(--muted)}
+/* Chain of thoughts, v76 (Qwen-style, her order Dec 1): one step at a time
+   while streaming, then a "Thinking completed" row that stays above the
+   answer and opens the bottom-sheet timeline. */
+.chain-row{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:var(--muted);font-size:13px;padding:6px 0;text-align:left;border-radius:8px;cursor:pointer}
+.chain-row .chain-bulb{flex-shrink:0;display:inline-flex}
+.chain-row .chain-bulb svg{width:16px;height:16px}
+.chain-row .chain-step-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chain-row .chain-chev{flex-shrink:0;display:inline-flex}
+.chain-row .chain-chev svg{width:14px;height:14px;transform:rotate(-90deg)}
+.chain-row .chain-skip{flex-shrink:0;border:0;background:transparent;color:var(--muted);font-size:13px;padding:4px 2px;cursor:pointer}
+.chain-row.completed .chain-bulb{color:var(--ink)}
+.chain-backdrop{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.4)}
+.chain-sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:640px;z-index:91;background:var(--panel);border-radius:20px 20px 0 0;box-shadow:var(--shadow);padding:8px 20px 28px;max-height:70vh;overflow:auto}
+.chain-handle{width:36px;height:4px;border-radius:2px;background:var(--line);margin:4px auto 12px}
+.chain-close{position:absolute;top:12px;right:16px}
+.chain-steps{display:flex;flex-direction:column}
+.chain-step{display:flex;align-items:flex-start;gap:12px;padding:10px 0;position:relative}
+.chain-step:not(:last-child)::before{content:'';position:absolute;left:10px;top:34px;bottom:-6px;width:2px;background:var(--line)}
+.chain-step-check{flex-shrink:0;width:22px;height:22px;border:1.5px solid var(--line);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--ink);background:var(--panel)}
+.chain-step-check svg{width:13px;height:13px}
+.chain-step .chain-step-title{font-size:14px;font-weight:600;color:var(--ink);padding-top:2px}
+.chain-foot{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;padding:12px 0 4px}
+.chain-foot svg{width:16px;height:16px}
 .think-body{padding:6px 0 4px 22px}
 .think-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .think-steps li{display:flex;gap:9px;line-height:1.5;font-size:13.5px}
@@ -434,7 +468,12 @@ body.wrap-code .message-body .code-block pre{white-space:pre-wrap;overflow-wrap:
 .library-viewer img{max-width:100%;border-radius:10px}
 
 .settings-card{max-width:860px}
-.settings-who,.settings-plan{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
+.settings-plan{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
+/* v75b: avatar beside the name (grok's account row), not stacked above it. */
+.settings-who{display:flex;gap:12px;align-items:center}
+.settings-who-text{flex:1;min-width:0}
+.settings-who-text strong,.settings-who-text .muted{display:block}
+.settings-who-text strong{margin-bottom:2px}
 .settings-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .settings-head input{flex:1;min-width:0;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:10px 16px;font-size:14px;outline:0}
 .settings-layout{display:flex;gap:24px;align-items:flex-start}
@@ -454,6 +493,20 @@ body.wrap-code .message-body .code-block pre{white-space:pre-wrap;overflow-wrap:
 .settings-row input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);flex-shrink:0}
 .settings-row .text-btn,.settings-row .action-btn{flex-shrink:0}
 .settings-note{font-size:13px;color:var(--muted);line-height:1.6;margin:12px 0}
+/* v75: Settings home list (Grok mobile: icon + label rows, drill in with a
+   Back button) + the missing back/foot/button-row/dialog-close styles. */
+.settings-back{border:0;background:transparent;color:var(--ink);font-size:14px;font-weight:600;padding:8px 0;margin-bottom:4px}
+.settings-back:hover{color:var(--muted)}
+.settings-foot{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.settings-btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;margin-bottom:10px}
+.settings-home-row{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;text-align:left;padding:12px 4px;border-bottom:1px solid var(--line);color:var(--ink);font-size:14px}
+.settings-home-row:hover{background:var(--hover)}
+.settings-home-icon{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;background:var(--chip);color:var(--muted);flex-shrink:0}
+.settings-home-icon svg{width:18px;height:18px}
+.settings-home-label{flex:1;min-width:0;font-weight:600}
+.settings-home-chev{color:var(--faded);flex-shrink:0}
+.settings-home-chev svg{width:16px;height:16px;transform:rotate(-90deg)}
+.dialog-close{position:absolute;top:14px;right:14px}
 .settings-value{font-size:13px;color:var(--muted);white-space:nowrap;flex-shrink:0}
 .settings-body input[type=search]{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:9px 14px;font-size:14px;outline:0;margin-top:12px}
 .connectors-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
@@ -584,7 +637,28 @@ body[data-theme='dark'] .toast,body[data-theme='velvet'] .toast,body[data-theme=
   .settings-nav-group{width:100%}
   .palette{padding:8vh 10px 10px}
   .messages{padding:20px 14px 28px}
-  .thread-title-pill{max-width:44vw}
+  /* v75: the title pill was capped at 44vw, so "Greeting Conversation"
+     truncated mid-word at 390px. 56vw + an icon-only Search frees enough
+     room for Grok-length titles. Selects were 200px wide, squeezing the
+     settings label column to ~150px — cap them on phone. */
+  .thread-title-pill{max-width:56vw}
+  .top-search span{display:none}
+  .settings-row select{max-width:132px}
+  /* v75a: the Settings body is a flex item in .settings-layout
+     (align-items:flex-start), so it sized to its widest max-content child
+     and overflowed the phone viewport when the automation detail head's
+     input min-content hit 446px. Pin it to the container width on phone;
+     long content wraps/scrolls inside instead of pushing the dialog wide. */
+  .settings-body{width:100%}
+  /* v75b ("di pantay"): two pill rows wrapped with one pill dangling alone
+     on the second line — the automation toolbar ("Janna" alone) and the Data
+     Controls buttons ("Your privacy choices" alone). Make both deliberate
+     and even on phone: toolbar as a 2x2 grid, data buttons as a left-aligned
+     stack. NOTE: these selectors carry .settings-body on purpose — the base
+     .auto-toolbar rule sits AFTER this media query in the file, so a bare
+     class selector here would lose the cascade. */
+  .settings-body .auto-toolbar{display:grid;grid-template-columns:auto auto;justify-content:start}
+  .settings-body .settings-btn-row{flex-direction:column;align-items:flex-start}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
@@ -593,7 +667,7 @@ body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{an
 
 /* ---------- Print (Export to PDF) ---------- */
 @media print{
-  .sidebar,.topbar,.composer-dock,.ai-disclaimer,.composer,.right-pane,.palette,.full-overlay,.dialog-overlay,.toast,.jump-latest,.message-actions,.thinking-head{display:none!important}
+  .sidebar,.topbar,.composer-dock,.ai-disclaimer,.composer,.right-pane,.palette,.full-overlay,.dialog-overlay,.toast,.jump-latest,.message-actions,.thinking-head,.chain-row{display:none!important}
   body{overflow:visible}
   .app-shell,.main-pane,.chat-view,.thread{overflow:visible;height:auto;display:block}
   .messages{max-width:100%;padding:0}
@@ -608,6 +682,15 @@ body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{an
 .lib-icon svg{width:19px;height:19px}
 .library-section-head{font-size:15px;font-weight:600;margin:22px 4px 10px}
 .library-empty .text-btn{margin-top:14px}
+/* v75: Library rows and example-card titles/descriptions had no rules. */
+.library-row{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:transparent;text-align:left;color:var(--ink);margin-top:8px}
+.library-row:hover{background:var(--hover)}
+.library-row svg{width:17px;height:17px;color:var(--muted);flex-shrink:0}
+.library-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.library-meta{color:var(--muted);font-size:12px;flex-shrink:0}
+.lib-example-title{font-size:14px;font-weight:600}
+.lib-example-desc{color:var(--muted);font-size:12px;line-height:1.45}
+.lib-example-doc-lines{display:flex;flex-direction:column;gap:5px;margin-top:6px}
 .lib-example-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
 .lib-example-card{display:flex;flex-direction:column;align-items:stretch;gap:8px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer}
 .lib-example-card:hover{background:var(--hover)}
@@ -650,11 +733,66 @@ body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{an
 .auto-instructions{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:12px;font-size:14px;line-height:1.6;min-height:150px;resize:vertical;color:var(--ink);margin:4px 0 10px}
 .auto-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
 .auto-save-bar{position:sticky;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--panel);padding:12px 0 4px;border-top:1px solid var(--line);margin-top:8px}
+/* v75: the Automations catalog + detail view had no rules for their rows, so
+   name + description ran together ("CustomCreate your own automation…") and
+   the Add button sat inside the text flow. */
+.auto-cat-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.auto-cat-texts{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.auto-cat-name{font-size:14px;font-weight:600}
+.auto-cat-desc{font-size:13px;color:var(--muted);line-height:1.45}
+.auto-cat-head{font-size:15px;font-weight:600;margin:22px 0 4px}
+.auto-chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.auto-search{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:9px 14px;font-size:14px;outline:0;margin-top:12px;color:var(--ink)}
+.auto-owned{margin-bottom:8px}
+.auto-owned-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.auto-owned-name{flex:1;min-width:0;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.auto-detail-head{display:flex;align-items:center;gap:12px;margin:6px 0 4px}
+.auto-crumb{font-size:15px;font-weight:600;margin:18px 0 4px}
+.auto-name-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+.auto-name{flex:1;min-width:0;border:0;background:transparent;font-size:20px;font-weight:600;padding:2px 0;outline:0;color:var(--ink)}
+.auto-section-head{font-size:15px;font-weight:600;margin:22px 0 8px}
+.auto-trigger{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.auto-clock{display:inline-flex;color:var(--muted)}
+.auto-clock svg{width:18px;height:18px}
+.auto-pill{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:600}
+.auto-pill:hover{background:var(--hover)}
+.auto-at{color:var(--muted);font-size:13px}
+.auto-time-input{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:7px 10px;font-size:13px;color:var(--ink);width:110px}
+.auto-remove-trigger{flex-shrink:0}
+.auto-tool{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:7px 12px;font-size:13px}
+.auto-tool:hover{background:var(--hover)}
+.auto-save{background:var(--ink);color:var(--panel);border:0;border-radius:999px;padding:9px 18px;font-size:14px;font-weight:600}
+.auto-save:hover{opacity:.88}
+.auto-cancel{background:transparent;color:var(--ink);border:0;border-radius:999px;padding:9px 14px;font-size:14px;font-weight:600}
+.auto-cancel:hover{background:var(--hover)}
 .connector-row{flex-direction:row;align-items:center;gap:12px}
 .connector-row .settings-row-texts{flex:1;min-width:0}
 .connector-row .text-btn{flex-shrink:0}
 .conn-tiles{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;background:var(--chip);color:var(--ink);font-size:17px;font-weight:600;flex-shrink:0}
 .conn-tile-lg{width:56px;height:56px;border-radius:14px;font-size:24px}
+/* v75: the Connect Apps rows had no rules for .conn-info/.conn-sub/.conn-tile,
+   so name + description rendered inline with no space ("GmailSearch inbox…")
+   and the letter tile was a bare letter. */
+.conn-tile{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;background:var(--chip);color:var(--ink);font-size:17px;font-weight:600;flex-shrink:0}
+.conn-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.conn-info strong{font-size:14px;font-weight:600}
+.conn-sub{color:var(--muted);font-size:12px;line-height:1.45}
+.conn-connect{flex-shrink:0}
+.conn-search{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:9px 14px;font-size:14px;outline:0;margin-top:12px;color:var(--ink)}
+.conn-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.conn-cat-head{font-size:15px;font-weight:600;margin:22px 0 4px}
+.conn-add-custom{margin-top:16px}
+.conn-detail-name{flex:1;min-width:0}
+.conn-detail-name h2{font-size:20px;font-weight:600;margin:0 0 2px}
+.conn-detail-cat{color:var(--muted);font-size:13px}
+.conn-crumb{font-size:15px;font-weight:600;margin:18px 0 4px}
+.conn-intro{font-size:14px;line-height:1.6;margin:8px 0}
+.conn-about{margin-top:16px}
+.conn-about h3{font-size:15px;font-weight:600;margin:0 0 8px}
+.conn-about-row{display:flex;flex-direction:column;gap:2px;padding:10px 0;border-top:1px solid var(--line)}
+.conn-about-row strong{font-size:14px;font-weight:600}
+.conn-about-row p{font-size:13px;color:var(--muted);line-height:1.55;margin:0}
+.conn-disclaimer{font-size:12px;color:var(--muted);line-height:1.55;margin:16px 0 0}
 .conn-rec-head{display:flex;align-items:center;justify-content:space-between;margin:14px 0 8px}
 .conn-rec-head strong{font-size:14px}
 .conn-detail-head{display:flex;align-items:center;gap:14px;margin:10px 0 14px}

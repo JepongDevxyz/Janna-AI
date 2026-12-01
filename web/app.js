@@ -372,7 +372,12 @@ function openModelPicker() {
     const item = el('button', 'model-picker-item');
     item.type = 'button';
     item.setAttribute('aria-checked', state.model === id ? 'true' : 'false');
-    item.innerHTML = `<span class="radio"></span><span class="mp-texts"><strong>${escapeHTML(shortModelLabel(id))}</strong><small>${escapeHTML(row.label || row.name || id)}${row.vision ? ' · Vision' : ''}</small></span>${state.model === id ? '<span class="mp-check"><svg><use href="#i-check"/></svg></span>' : ''}`;
+    // Grok: name in black with ONE grey description line beneath, checkmark
+    // for the selected model, no radio. v75: the description is the catalog
+    // NOTE ("Stronger DeepSeek answers…"), not the label — the label only
+    // repeated the name ("DeepSeek Pro" / "DeepSeek V4 Pro").
+    const small = [row.note || '', row.vision ? 'Vision' : ''].filter(Boolean).join(' · ');
+    item.innerHTML = `<span class="mp-texts"><strong>${escapeHTML(row.label || row.name || id)}</strong>${small ? `<small>${escapeHTML(small)}</small>` : ''}</span>${state.model === id ? '<span class="mp-check"><svg><use href="#i-check"/></svg></span>' : ''}`;
     item.onclick = () => chooseModel(id);
     p.append(item);
   }
@@ -533,36 +538,119 @@ function stripStyleDirective(text) {
   return String(text || '').replace(/\n\n\[Response style: [^\]]+\]$/, '');
 }
 
-/* ---------- thinking display, v68 (grok-spec §14, review #3) ----------
-   The LIVE header only: "Thinking" + the single step "Planning next
-   moves" with a dotted spinner. No timer, no seconds, no step rotation,
-   no invented steps — and NO persistent "Thought for Xs" line after the
-   reply (Grok shows none on Fast replies in all three fresh probes).
-   first_token removes the header; the run's completion removes it too. */
-const think = { el: null };
+/* ---------- chain of thoughts, v76 (her order, Dec 1: Qwen-style) ----
+   Qwen's chain, verified live on chat.qwen.ai: while the answer streams the
+   row shows ONE step at a time (bulb + current step title + chevron +
+   Skip); when the first token lands it collapses to a "Thinking completed"
+   row that STAYS above the answer (it never vanishes); tapping it opens a
+   bottom sheet with the full step list as a checkmarked timeline. No timer,
+   no "Thought for Xs" line anywhere. (Review #3 had reported a "Planning
+   next moves" step; the Dec 1 re-check on the same account shows none, so
+   the invented sub-step is gone.)
+   The steps are the backend's own progress chain (api/[...slug].js): three
+   prompt-classified stage labels (analysis → thinking → writing) emitted as
+   'progress' events — real stages of this run, titles only. Janna's models
+   return no per-step body text, so the sheet shows titles only and invents
+   no body copy. This deliberately departs from grok, which shows a bare
+   "Thinking" and nothing after — see grok-spec §16. */
+const think = { el: null, titleEl: null, row: null };
+const chainState = { steps: [], skipped: false, failed: false };
+function chainRowEl(label, getSteps, withSkip) {
+  const row = el('div', 'chain-row');
+  // A row without Skip is the finished state (persisted or just completed).
+  if (!withSkip) row.classList.add('completed');
+  row.innerHTML = '<span class="chain-bulb"><svg><use href="#i-bulb"/></svg></span><span class="chain-step-title">' + escapeHTML(label) + '</span><span class="chain-chev"><svg><use href="#i-chevron"/></svg></span>';
+  if (withSkip) {
+    const skip = el('button', 'chain-skip', 'Skip');
+    skip.type = 'button';
+    skip.onclick = (e) => { e.stopPropagation(); skipChain(); };
+    row.append(skip);
+  }
+  row.onclick = () => openChainSheet(getSteps);
+  return row;
+}
 function thinkingEl() {
   if (think.el) return think.el;
   const wrap = $('messages'); if (!wrap) return null;
   const item = el('div', 'thinking');
-  const head = el('div', 'thinking-head');
-  head.innerHTML = '<span class="think-spinner"></span><span class="think-title">Thinking</span>';
-  const body = el('div', 'think-body');
-  const steps = el('ul', 'think-steps');
-  steps.append(el('li', 'is-current', 'Planning next moves'));
-  body.append(steps);
-  item.append(head, body);
+  const row = chainRowEl('Thinking', () => chainState.steps, true);
+  think.row = row;
+  think.titleEl = row.querySelector('.chain-step-title');
+  item.append(row);
   wrap.appendChild(item);
   think.el = item;
   return item;
 }
+function setChainStep(message) {
+  const title = String(message || '').trim();
+  if (!title || chainState.steps.includes(title)) return;
+  chainState.steps.push(title);
+  if (think.titleEl) think.titleEl.textContent = title;
+}
 function startThinking() {
+  chainState.steps = []; chainState.skipped = false; chainState.failed = false;
   const item = thinkingEl();
   if (!item) return;
+  if (think.titleEl) think.titleEl.textContent = 'Thinking';
   item.hidden = false;
   scrollThreadToBottom();
 }
 function stopThinking() {
-  if (think.el) { think.el.remove(); think.el = null; }
+  if (!think.el) return;
+  // A skipped, failed, or step-less run keeps no row at all.
+  if (chainState.skipped || chainState.failed || !chainState.steps.length) {
+    think.el.remove(); think.el = null; think.row = null; think.titleEl = null;
+    return;
+  }
+  // First token: the live row collapses to "Thinking completed" and moves
+  // above the streaming answer; it stays there after completion.
+  const row = think.row;
+  row.classList.add('completed');
+  const skip = row.querySelector('.chain-skip');
+  if (skip) skip.remove();
+  if (think.titleEl) think.titleEl.textContent = 'Thinking completed';
+  const streamNode = document.querySelector('.message.assistant.streaming');
+  if (streamNode) streamNode.prepend(row);
+  think.el.remove(); think.el = null; think.row = null; think.titleEl = null;
+}
+function skipChain() {
+  // Qwen's Skip, per message: the chain is hidden for this run and nothing
+  // is stored, so a reload does not resurrect it.
+  chainState.skipped = true;
+  if (think.el) { think.el.remove(); think.el = null; think.row = null; think.titleEl = null; }
+}
+function chainEsc(e) { if (e.key === 'Escape') closeChainSheet(); }
+function openChainSheet(getSteps) {
+  const sheet = $('chainSheet'), back = $('chainBackdrop');
+  if (!sheet || !back) return;
+  const steps = (typeof getSteps === 'function' ? getSteps() : getSteps) || [];
+  sheet.replaceChildren();
+  sheet.append(el('div', 'chain-handle'));
+  const close = el('button', 'icon-button chain-close');
+  close.type = 'button';
+  close.innerHTML = '<svg><use href="#i-close"/></svg>';
+  close.setAttribute('aria-label', 'Close thinking steps');
+  close.onclick = closeChainSheet;
+  sheet.append(close);
+  const list = el('div', 'chain-steps');
+  steps.forEach((t) => {
+    const s = el('div', 'chain-step');
+    s.innerHTML = '<span class="chain-step-check"><svg><use href="#i-check"/></svg></span><span class="chain-step-title">' + escapeHTML(t) + '</span>';
+    list.append(s);
+  });
+  sheet.append(list);
+  const foot = el('div', 'chain-foot');
+  foot.innerHTML = '<svg><use href="#i-bulb"/></svg><span>Thinking completed</span>';
+  sheet.append(foot);
+  sheet.hidden = false; back.hidden = false;
+  back.onclick = closeChainSheet;
+  document.addEventListener('keydown', chainEsc);
+}
+function closeChainSheet() {
+  const sheet = $('chainSheet'), back = $('chainBackdrop');
+  if (sheet) sheet.hidden = true;
+  if (back) back.hidden = true;
+  document.removeEventListener('keydown', chainEsc);
 }
 function scrollThreadToBottom() {
   const thread = $('thread');
@@ -616,6 +704,7 @@ function createMessageNode(message, session) {
       item.append(pager);
     }
   } else {
+    if (Array.isArray(message.chain) && message.chain.length) item.append(chainRowEl('Thinking completed', () => message.chain, false));
     const content = el('div', 'message-body');
     item.append(content);
     renderMarkdown(content, message.content || '');
@@ -883,6 +972,8 @@ function renderConversation(session) {
   }
   syncTopbar(session);
   syncPrivate();
+  // Grok puts the chat title in the tab: "Initial Greeting Exchange - Grok".
+  document.title = isHome ? 'Janna AI' : ((session.title || 'New chat') + ' \u2014 Janna AI');
 }
 function syncTopbar(session) {
   const homeCentre = $('homeCentre');
@@ -1023,6 +1114,7 @@ async function newSession(opts = {}) {
     }
     state.sessions.unshift(s);
     state.session = s;
+    setChatHash(s.id);
     state.isPrivate = false;
     renderSidebar();
     renderConversation(s);
@@ -1032,6 +1124,7 @@ async function newSession(opts = {}) {
 }
 function newChat() {
   state.session = null;
+  setChatHash(null);
   state.isPrivate = false;
   state.privateThread = [];
   renderSidebar();
@@ -1040,11 +1133,41 @@ function newChat() {
   restoreDraft();
   $('prompt').focus();
 }
+/* ---------- per-chat URLs (Grok, v75) ----------
+   Grok gives each chat its own URL (/c/<id>) and reopens it on reload.
+   Janna had no routing at all — the URL never changed and a reload always
+   dropped back to home. Hash routing needs no server change (static site):
+   open/new/clear syncs the hash, boot restores it, Back/Forward works via
+   hashchange. pushState does not fire hashchange, so no loop. */
+function chatHashId() {
+  const m = (location.hash || '').match(/^#\/c\/([A-Za-z0-9_-]+)$/);
+  return m ? m[1] : null;
+}
+function setChatHash(id) {
+  const h = id ? '#/c/' + id : '';
+  if ((location.hash || '') === h) return;
+  try { history.pushState(null, '', location.pathname + location.search + h); } catch { /* hash stays as-is */ }
+}
+async function restoreChatFromHash() {
+  const id = chatHashId();
+  if (!id) return;
+  if (findSession(id)) { await openSession(id); return; }
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* stale hash stays */ }
+}
+function onChatHashChange() {
+  const id = chatHashId();
+  if (id) {
+    if ((!state.session || state.session.id !== id) && findSession(id)) openSession(id);
+  } else if (state.session) {
+    newChat();
+  }
+}
 async function openSession(id) {
   if (state.busy) { toast('Finish the current answer first.'); return; }
   try {
     const full = await api('/api/session/' + encodeURIComponent(id));
     state.session = full;
+    setChatHash(full.id);
     state.isPrivate = false;
     delete state.unread[id];
     saveUnread();
@@ -1342,7 +1465,7 @@ async function runStream(session, prompt, history, attachments, isPrivate, edit)
     });
     for await (const ev of gen) {
       if (ev.run_id) state.runId = ev.run_id;
-      if (ev.type === 'progress') { /* live header stays "Thinking / Planning next moves" — the backend's generic step labels are not shown */ }
+      if (ev.type === 'progress') { if (ev.message) setChainStep(ev.message); }
       else if (ev.type === 'first_token') stopThinking();
       else if (ev.type === 'delta') {
         state.stream += ev.text || '';
@@ -1350,15 +1473,16 @@ async function runStream(session, prompt, history, attachments, isPrivate, edit)
         scrollToBottomIfNear();
       }
       else if (ev.type === 'done') { doneText = ev.text || state.stream; state.stream = doneText; }
-      else if (ev.type === 'error') errorMessage = ev.message || 'Run failed';
+      else if (ev.type === 'error') { errorMessage = ev.message || 'Run failed'; chainState.failed = true; }
     }
-  } catch (e) { errorMessage = e.message || 'Run failed'; }
+  } catch (e) { errorMessage = e.message || 'Run failed'; chainState.failed = true; }
   stopThinking();
   state.busy = false; state.runId = null; updateBusy();
   const finalText = errorMessage ? '\u26a0\ufe0f ' + errorMessage : (doneText || state.stream);
   streamNode.remove();
   if (isPrivate) {
     const am = { role: 'assistant', content: finalText, ts: Date.now() };
+    if (!errorMessage && !chainState.skipped && chainState.steps.length) am.chain = chainState.steps.slice();
     state.privateThread.push(am);
     if (edit && edit.msg && Array.isArray(edit.msg.versions)) edit.msg.versions[edit.msg.version].response = am;
     renderConversation({ id: 'private', title: 'Private chat', messages: state.privateThread });
@@ -1367,7 +1491,12 @@ async function runStream(session, prompt, history, attachments, isPrivate, edit)
   }
   session.messages = session.messages || [];
   const am = { role: 'assistant', content: finalText, ts: Date.now() };
+  if (!errorMessage && !chainState.skipped && chainState.steps.length) am.chain = chainState.steps.slice();
   session.messages.push(am);
+  // The chain rides on the message itself: persist the whole list so the
+  // "Thinking completed" row survives a reload (the adapter's tap saves the
+  // exchange without it). A skipped run stores no chain.
+  try { await api('/api/sessions/update', { session_id: session.id, messages: session.messages }); } catch { /* the tap already saved the exchange; the row still shows locally */ }
   if (edit && edit.msg && Array.isArray(edit.msg.versions)) edit.msg.versions[edit.msg.version].response = am;
   renderConversation(session);
   if (errorMessage) toast(errorMessage);
@@ -1832,7 +1961,7 @@ function renderLibrary() {
       const card = el('button', 'lib-example-card');
       card.type = 'button';
       const doc = el('span', 'lib-example-doc');
-      doc.innerHTML = `<span class="lib-example-doc-title">${escapeHTML(ex.name)}</span><span class="lib-example-doc-lines"></span>`;
+      doc.innerHTML = `<span class="lib-example-doc-title">${escapeHTML(ex.name)}</span><span class="lib-example-doc-lines"><span class="lib-example-doc-line"></span><span class="lib-example-doc-line"></span><span class="lib-example-doc-line"></span></span>`;
       card.append(doc);
       card.append(el('span', 'lib-example-title', ex.name));
       card.append(el('span', 'lib-example-desc', ex.desc));
@@ -1976,6 +2105,11 @@ function openAutomationDetail(name, existing) {
   const nameWrap = el('div', 'auto-name-wrap');
   const nameInput = document.createElement('input');
   nameInput.className = 'auto-name';
+  // A text input's default size (20 chars) gives it a ~268px min-content
+  // width at 20px font — in the no-wrap detail head that forced the whole
+  // Settings body to 446px at 390px viewport (Change icon clipped off
+  // screen). size=1 lets it shrink; flex:1 still grows it to fill the row.
+  nameInput.size = 1;
   nameInput.value = a.name;
   nameInput.setAttribute('aria-label', 'Automation name');
   nameInput.onchange = () => { a.name = nameInput.value.trim() || a.name; saveAutomations(); };
@@ -2216,32 +2350,66 @@ function openSettings(section, opts) {
   closeMenus();
   settingsState = opts || {};
   $('settingsView').hidden = false;
+  // Grok mobile opens Settings on the home list, not on Account — the gear
+  // and the palette "Open settings" are entries, not deep links. Deep links
+  // (connector/automation detail Back, plus-menu Manage) keep their section.
+  if (isPhoneSettings() && (!section || section === 'account')) section = 'home';
   renderSettingsBody(section || state.settings.section || 'account', opts);
 }
 function closeSettings() { $('settingsView').hidden = true; }
+const SETTING_ICONS = { account: 'i-user', appearance: 'i-spark', behavior: 'i-sliders', notifications: 'i-bell', customize: 'i-edit', connectors: 'i-globe', skills: 'i-bolt', automations: 'i-refresh', data: 'i-database' };
+function isPhoneSettings() { return !!(window.matchMedia && matchMedia('(max-width:700px)').matches); }
 function renderSettingsBody(section, opts) {
-  section = section || state.settings.section || 'account';
-  state.settings.section = section;
+  // Grok mobile: Settings opens on a home list (icon + label rows); tapping
+  // a row drills in with a Back button. Desktop keeps the nav column.
+  // 'home' is never persisted as the section.
+  const phone = isPhoneSettings();
+  section = section || (phone ? 'home' : (state.settings.section || 'account'));
+  if (section === 'home' && !phone) section = 'account';
+  if (section !== 'home') state.settings.section = section;
   settingsState = opts || settingsState;
   const body = $('settingsBody');
   body.replaceChildren();
   const nav = $('settingsNav');
   nav.replaceChildren();
-  for (const s of SETTING_SECTIONS) {
-    const b = el('button', 'settings-nav-item' + (s === section ? ' active' : ''));
-    b.type = 'button';
-    b.textContent = SETTING_LABELS[s];
-    b.onclick = () => renderSettingsBody(s);
-    nav.append(b);
+  nav.hidden = phone;
+  if (!phone) {
+    for (const s of SETTING_SECTIONS) {
+      const b = el('button', 'settings-nav-item' + (s === section ? ' active' : ''));
+      b.type = 'button';
+      b.textContent = SETTING_LABELS[s];
+      b.onclick = () => renderSettingsBody(s);
+      nav.append(b);
+    }
   }
   const st = $('settingsTitle');
-  if (st) st.textContent = SETTING_LABELS[section];
+  if (st) st.textContent = section === 'home' ? 'Settings' : SETTING_LABELS[section];
+  if (section === 'home') {
+    for (const s of SETTING_SECTIONS) {
+      const row = el('button', 'settings-home-row');
+      row.type = 'button';
+      row.innerHTML = `<span class="settings-home-icon"><svg><use href="#${SETTING_ICONS[s]}"/></svg></span><span class="settings-home-label">${SETTING_LABELS[s]}</span><span class="settings-home-chev"><svg><use href="#i-chevron"/></svg></span>`;
+      row.onclick = () => renderSettingsBody(s);
+      body.append(row);
+    }
+  } else if (phone) {
+    const back = el('button', 'settings-back', '‹ Settings');
+    back.type = 'button';
+    back.onclick = () => renderSettingsBody('home');
+    body.append(back);
+  }
   if (section === 'account') {
     const card = el('div', 'settings-card');
     const avatar = el('span', 'settings-avatar avatar');
     avatar.textContent = 'J';
     const who = el('div', 'settings-who');
-    who.append(el('strong', '', 'Workspace Guest'), el('span', 'muted', 'No sign-in needed — Janna AI is free.'));
+    // v75b: the avatar used to sit as a sibling of .settings-who inside the
+    // block .settings-card, so it stacked ABOVE "Workspace Guest" instead of
+    // beside it (grok: avatar left, name + note right). It now lives inside
+    // .settings-who next to a text column, vertically centered.
+    const whoText = el('div', 'settings-who-text');
+    whoText.append(el('strong', '', 'Workspace Guest'), el('span', 'muted', 'No sign-in needed — Janna AI is free.'));
+    who.append(avatar, whoText);
     const plan = el('div', 'settings-plan');
     plan.append(el('span', '', 'Plan: Free'), el('span', 'muted', 'All models are free, no limits.'));
     const lang = el('label', 'settings-row');
@@ -2257,7 +2425,7 @@ function renderSettingsBody(section, opts) {
     sel.value = state.settings.language === 'Tagalog' ? 'Tagalog' : 'English';
     sel.onchange = () => persistSettings({ language: sel.value });
     lang.append(sel);
-    card.append(avatar, who, plan, lang);
+    card.append(who, plan, lang);
     body.append(card);
     body.append(el('p', 'settings-note', 'Your chats stay in this browser. Clear them any time from Data Controls.'));
   } else if (section === 'appearance') {
@@ -2345,7 +2513,7 @@ function renderSettingsBody(section, opts) {
     row.append(t);
     body.append(row);
   } else if (section === 'customize') {
-    body.append(el('p', 'settings-note', 'Janna AI has no accounts, so there is no per-account name or personality to set. The shell keeps the grok.com layout — Janna AI branding only.'));
+    body.append(el('p', 'settings-note', 'Janna AI is free with no accounts, so there is no per-account name or personality to set. Your chats and settings stay in this browser.'));
     const row = el('div', 'settings-row');
     row.append(el('span', '', 'Show suggestions'));
     const t = document.createElement('input');
@@ -2412,7 +2580,9 @@ function renderSettingsBody(section, opts) {
         a.click();
       } catch { toast('Export failed.'); }
     };
-    body.append(clear, exportBtn);
+    const btnRow = el('div', 'settings-btn-row');
+    btnRow.append(clear, exportBtn);
+    body.append(btnRow);
     const legal = el('button', 'text-btn');
     legal.type = 'button';
     legal.textContent = 'Your privacy choices';
@@ -2463,8 +2633,10 @@ function renderAutomationCatalog(body, query, cat) {
     body.append(el('h3', 'auto-cat-head', s.section));
     for (const a of items) {
       const row = el('div', 'auto-cat-row');
-      row.append(el('span', 'auto-cat-name', a.name));
-      row.append(el('span', 'muted', a.desc));
+      const texts = el('div', 'auto-cat-texts');
+      texts.append(el('span', 'auto-cat-name', a.name));
+      texts.append(el('span', 'auto-cat-desc', a.desc));
+      row.append(texts);
       const add = el('button', 'primary-pill', 'Add');
       add.type = 'button';
       // Grok semantics: Add creates the automation immediately, then
@@ -2511,7 +2683,7 @@ function openHelp() {
 }
 function openChangelog() {
   showDialog({ title: 'What\u2019s new \u2014 Janna AI',
-    text: 'v68 \u2014 Rebuilt from scratch on the grok.com deep review #3: user bubbles never wrap vertically, the live header is just "Thinking" + "Planning next moves" with no timer, no "Thought for" line after replies, the running composer keeps "Ask anything\u2026" with a black square Stop, follow-up pills stack right-aligned, example projects use grok\u2019s full texts, Connect Apps uses grok\u2019s real descriptions, and automation Add creates immediately like grok.\n\nv67 \u2014 New Project dialog with a 64-icon picker, example projects, Automation detail + local save, Connect Apps list + Gmail detail, Help menu, palette empty states.\n\nv66 \u2014 Model picker bottom sheet, jump button inside the composer, thread title pill, private home, read-aloud bar, home autocomplete, code line numbers, Library empty state.\n\nv62 \u2014 Settings in 9 sections, Skills + Automations, all-three rotating suggestions, follow-up pills, sidebar row menu, trimmed reply menu.',
+    text: 'v76 \u2014 Dec 1 Qwen-style chain of thoughts (her order): one step at a time while streaming with a Skip link, then a "Thinking completed" row that stays above the answer and opens a bottom-sheet timeline of the backend\u2019s real progress steps (titles only, no invented bodies); Skip hides it for that message and nothing is stored.\n\nv75 \u2014 Dec 1 audit fixes: bare "Thinking" (no invented sub-step), grey-circle Stop, picker shows full label + note description with a checkmark only, Settings home list on phone with Back, per-chat #/c/ URLs + restore on reload + tab titles, missing CSS restored for Connect Apps/Automations/pills/Library (no more run-together text), Customize copy fixed, title pill wider.\n\nv68 \u2014 Rebuilt from scratch on the grok.com deep review #3: user bubbles never wrap vertically, the live header is just "Thinking" + "Planning next moves" with no timer, no "Thought for" line after replies, the running composer keeps "Ask anything\u2026" with a black square Stop, follow-up pills stack right-aligned, example projects use grok\u2019s full texts, Connect Apps uses grok\u2019s real descriptions, and automation Add creates immediately like grok.\n\nv67 \u2014 New Project dialog with a 64-icon picker, example projects, Automation detail + local save, Connect Apps list + Gmail detail, Help menu, palette empty states.\n\nv66 \u2014 Model picker bottom sheet, jump button inside the composer, thread title pill, private home, read-aloud bar, home autocomplete, code line numbers, Library empty state.\n\nv62 \u2014 Settings in 9 sections, Skills + Automations, all-three rotating suggestions, follow-up pills, sidebar row menu, trimmed reply menu.',
     okText: 'Close', showCancel: false });
 }
 function openFeedback(message, kind) {
@@ -2799,6 +2971,7 @@ function bindEvents() {
   $('settingsSearch').oninput = e => {
     const q = e.target.value.toLowerCase();
     [...$('settingsNav').children].forEach(b => { b.hidden = !!q && !b.textContent.toLowerCase().includes(q); });
+    [...document.querySelectorAll('.settings-home-row')].forEach(b => { b.hidden = !!q && !b.textContent.toLowerCase().includes(q); });
   };
   $('jumpLatest').onclick = () => scrollThreadToBottom();
   $('send').onclick = send;
@@ -2867,6 +3040,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   updateBusy();
   await initialConnection();
   await refreshBootstrap();
+  await restoreChatFromHash();
+  window.addEventListener('hashchange', onChatHashChange);
   renderConversation(state.session);
   initializeWorkspace();
   // The adapter serves the first bootstrap locally, then refreshes the

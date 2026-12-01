@@ -41,17 +41,23 @@ class Activity(unittest.TestCase):
     def setUp(self):
         self.app = (ROOT / 'web' / 'app.js').read_text('utf-8')
 
-    def test_no_raw_reasoning_panel_and_no_persistent_thought_line(self):
+    def test_no_raw_reasoning_panel_and_no_timer_line(self):
         # Her order (2026-11-10): no raw model-text panel anywhere.
-        # SUPERSEDED 2026-11-26 by the grok deep review #3 (three fresh
-        # probes: grok shows NO "Thought for Xs" line after any reply) and
-        # the v68 fresh reset: the ChatGPT-style activity chain is gone.
-        # The live run shows one transient header — "Thinking" + a single
-        # step, "Planning next moves" — removed when the first token lands.
+        # SUPERSEDED 2026-12-01 by her explicit Qwen order ("Yung chain of
+        # thoughts ganon sa chat.qwen.ai" + "Oo, Qwen-style (mananatili)"):
+        # Janna now HAS a chain — a collapsed "Thinking completed" row that
+        # stays above the answer and opens a bottom-sheet step list. What
+        # stays banned: a raw reasoning dump, a timer / "Thought for" line,
+        # and the old ChatGPT-style activity chain. The steps are the
+        # backend's own progress chain (titles only, no invented bodies).
         self.assertNotIn('reasoning-live', self.app)
         self.assertNotIn('Text from the model. This is not the answer.', self.app)
         self.assertNotIn("chain.className='activity-chain'", self.app)
         self.assertNotIn("'Thought for '+fmtDur(", self.app)
+        self.assertNotIn('FINISHED_WORDS', self.app)
+        self.assertNotIn('finishedStep', self.app)
+        self.assertIn('Thinking completed', self.app)
+        self.assertIn('openChainSheet', self.app)
         self.assertIn('Planning next moves', self.app)
         self.assertIn('think.el.remove()', self.app)
 
@@ -59,15 +65,14 @@ class Activity(unittest.TestCase):
         for noise in ('First response received', 'tokens/sec measured', 'Found ${sources.length} reference leads', 'providers unavailable', 'Live steps and verification results', 'Connection lost · reconnecting'):
             self.assertNotIn(noise, self.app)
 
-    def test_live_header_is_one_transient_step_removed_on_first_token(self):
-        # The old finishedStep vocabulary (FINISHED_WORDS) belonged to the
-        # activity chain removed by the v68 fresh reset (see above): there
-        # are no finished steps to read back. The live header carries one
-        # step, "Planning next moves", and first_token removes the header.
-        self.assertNotIn('FINISHED_WORDS', self.app)
-        self.assertNotIn('finishedStep', self.app)
-        self.assertIn('Planning next moves', self.app)
+    def test_first_token_completes_the_chain_row(self):
+        # First token still ends the LIVE row — it collapses to the
+        # persistent "Thinking completed" row instead of vanishing — and a
+        # skipped run stores no chain at all.
         self.assertIn("else if (ev.type === 'first_token') stopThinking();", self.app)
+        self.assertIn('Thinking completed', self.app)
+        self.assertIn('skipChain', self.app)
+        self.assertIn('am.chain', self.app)
 
     def test_a_routine_resume_is_not_reported_as_an_outage(self):
         node = shutil.which('node')
