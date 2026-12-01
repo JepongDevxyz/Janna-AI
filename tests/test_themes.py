@@ -98,6 +98,10 @@ class SettingsTests(unittest.TestCase):
                           'Customize', 'Connect Apps', 'Skills', 'Automations',
                           'Data Controls'])
         heads = [(m.start(), m.group(1)) for m in re.finditer(r"section === '([a-z]+)'", self.body)]
+        # v75: 'home' is the phone-only Settings home LIST (a navigation
+        # view, like grok's mobile Settings home), not a 10th section —
+        # ignore it; the 9 real sections must still appear in order.
+        heads = [h for h in heads if h[1] != 'home']
         self.assertEqual([name for _, name in heads], expected)
         positions = [pos for pos, _ in heads]
         self.assertEqual(positions, sorted(positions))
