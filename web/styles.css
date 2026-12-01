@@ -161,8 +161,13 @@ svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 .ai-disclaimer{text-align:center;font-size:11px;color:var(--faded);margin:6px 0 0;padding:0 16px 10px;flex-shrink:0}
 
 /* ---------- Suggestion rows ---------- */
-.suggest-list{display:flex;flex-direction:column;gap:2px;max-width:520px;margin:0 auto}
-.suggest-row{display:flex;align-items:center;gap:12px;width:100%;padding:11px 14px;border:0;background:transparent;border-radius:12px;color:var(--muted);font-size:15px;text-align:left}
+/* ---------- Suggestion pills (Grok, v78): the home suggestions are
+   shrink-to-fit pills stacked left-aligned — not full-width rows. Same
+   rotating pool, same tap behaviour, pill styling only. No "Try Premium"
+   pill: Janna has no premium. No "Create a video" pill: Janna cannot
+   generate video. */
+.suggest-list{display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:520px;margin:0 auto 18px;width:100%}
+.suggest-row{display:flex;align-items:center;gap:12px;width:max-content;max-width:100%;padding:10px 16px;border:0;background:var(--chip);border-radius:999px;color:var(--muted);font-size:15px;text-align:left}
 .suggest-row:hover{background:var(--hover)}
 .suggest-row svg{color:var(--muted);width:18px;height:18px}
 .suggest-row .suggest-hint{margin-left:auto;font-size:12px;color:var(--faded)}
@@ -185,12 +190,10 @@ svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 .composer.private-mode{border-style:dashed}
 .composer:focus-within{border-color:#c9c9c4}
 .composer-row{display:flex;align-items:flex-end;gap:4px}
-/* Two-row composer when typing (Grok): text on top, controls below. The
-   controls live in their own flex item so the empty single-row pill is
-   untouched — it only wraps to a second row once there is text. */
-.composer-controls{display:flex;align-items:flex-end;gap:4px;min-width:0}
-.composer:not(.is-empty) .composer-row{flex-wrap:wrap}
-.composer:not(.is-empty) .composer-controls{flex-basis:100%;justify-content:space-between}
+/* Two-row composer (Grok, v78): text on top, controls below — always,
+   not only while typing. The "+" sits in the controls row with the model
+   picker, like Grok's. */
+.composer-controls{display:flex;align-items:center;gap:4px;min-width:0}
 .composer-plus{flex-shrink:0;width:34px;height:34px;border:0;border-radius:50%;background:var(--chip);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;margin-bottom:1px}
 .composer-plus:hover,.composer-plus:active{background:var(--hover)}
 .composer-plus svg{width:17px;height:17px}
@@ -206,10 +209,10 @@ svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 .model-picker-btn:hover{background:var(--hover)}
 .model-picker-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model-picker-btn svg{width:14px;height:14px;color:var(--muted)}
-.composer-mic{flex-shrink:0;margin-bottom:1px}
-.voice-mode-btn{flex-shrink:0;width:34px;height:34px;border:0;border-radius:50%;background:var(--chip);color:var(--accent);display:inline-flex;align-items:center;justify-content:center;margin-bottom:1px}
-.voice-mode-btn:hover,.voice-mode-btn:active{background:var(--hover)}
-.voice-mode-btn svg{width:17px;height:17px}
+.composer-mic{flex-shrink:0;margin-bottom:1px;margin-left:auto;background:var(--chip);width:34px;height:34px}
+.voice-mode-btn{flex-shrink:0;width:auto;height:34px;border:0;border-radius:999px;background:#fff;color:#111;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 14px;margin-bottom:1px;font-size:14px;font-weight:600}
+.voice-mode-btn:hover,.voice-mode-btn:active{background:#e8e8e8}
+.voice-mode-btn svg{width:16px;height:16px}
 .send-button{flex-shrink:0;border:0;background:var(--chip);color:var(--muted);display:flex;align-items:center;justify-content:center;border-radius:50%;width:34px;height:34px;margin-bottom:1px}
 .send-button svg{width:19px;height:19px;stroke-width:2}
 .send-button.active{background:var(--accent);color:var(--accent-ink)}
@@ -617,11 +620,13 @@ body[data-theme='dark'] .toast,body[data-theme='velvet'] .toast,body[data-theme=
   .welcome h1{font-size:28px;font-weight:500;letter-spacing:-.7px;margin-bottom:22px;text-wrap:balance;line-height:1.21}
   .welcome-foot{font-size:12px}
   .welcome-composer-slot{margin-bottom:12px}
-  .suggest-list{gap:0}
-  .suggest-row{padding:13px 14px}
+  .suggest-list{gap:8px;margin-bottom:12px}
+  .suggest-row{padding:10px 16px}
   .composer{border-radius:29px;padding:10px 8px 8px}
   .composer textarea{font-size:15px}
-  .composer-plus,.voice-mode-btn,.send-button{width:32px;height:32px}
+  .composer-plus,.send-button{width:32px;height:32px}
+  .composer-mic{width:32px;height:32px}
+  .voice-mode-btn{height:32px}
   /* Typing: Send becomes Grok's big solid-blue circle (~48px). */
   .composer:not(.is-empty) .send-button{width:48px;height:48px}
   .composer:not(.is-empty) .send-button svg{width:22px;height:22px}
