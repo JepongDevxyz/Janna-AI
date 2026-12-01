@@ -424,7 +424,20 @@ function suggestRotation() {
    rows are replaced by completion rows — typed part darker, remainder
    grey. Janna has no completion backend, so the honest equivalent is
    matching the local suggestion pool (topic prompts + mode prompts)
-   against the typed text. Clearing restores the static rows. */
+   against the typed text. Clearing restores the static rows.
+   Match rule (v77): the typed text must start at a WORD boundary
+   (start of the label or right after a non-word char). A raw substring
+   match highlights mid-word fragments — typing "Hi" bolded the "hi"
+   inside "this" / "things" / "flagship" on a real phone (Dec 1) — so
+   mid-word hits are not matches at all. */
+function boundaryIndex(labelLower, q) {
+  let i = labelLower.indexOf(q);
+  while (i !== -1) {
+    if (i === 0 || !/[A-Za-z0-9_]/.test(labelLower[i - 1])) return i;
+    i = labelLower.indexOf(q, i + 1);
+  }
+  return -1;
+}
 function renderAutocomplete() {
   const list = $('suggestList');
   if (!list || $('welcome').hidden) return;
@@ -433,13 +446,13 @@ function renderAutocomplete() {
   const pool = [];
   for (const t of TOPIC_SUGGESTIONS) pool.push({ label: t.label, icon: t.icon });
   for (const k of MODE_ORDER) for (const p of (MODES[k].prompts || [])) pool.push({ label: p, icon: MODES[k].icon });
-  const hits = pool.filter(c => c.label.toLowerCase().includes(q)).slice(0, 3);
+  const hits = pool.filter(c => boundaryIndex(c.label.toLowerCase(), q) !== -1).slice(0, 3);
   if (!hits.length) { renderSuggestions(); return; }
   list.replaceChildren(); list.hidden = false;
   for (const h of hits) {
     const row = el('button', 'suggest-row');
     row.type = 'button';
-    const i = h.label.toLowerCase().indexOf(q);
+    const i = boundaryIndex(h.label.toLowerCase(), q);
     const before = escapeHTML(h.label.slice(0, i));
     const match = escapeHTML(h.label.slice(i, i + q.length));
     const after = escapeHTML(h.label.slice(i + q.length));
